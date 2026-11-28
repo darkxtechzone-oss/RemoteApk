@@ -1,0 +1,67 @@
+name: Build DarkX Remote APKs
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      # No committed Gradle wrapper needed: Gradle 8.9 is provisioned here.
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+
+      - name: Prepare release keystore (optional)
+        env:
+          KS_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            {
+              echo "DARKX_KEYSTORE=$RUNNER_TEMP/release.keystore"
+              echo "DARKX_KEYSTORE_PASSWORD=$KS_PASS"
+              echo "DARKX_KEY_ALIAS=$KEY_ALIAS"
+              echo "DARKX_KEY_PASSWORD=$KEY_PASS"
+            } >> "$GITHUB_ENV"
+            echo "Using provided release keystore."
+          else
+            echo "No keystore secrets set - release APK will be signed with the debug key."
+          fi
+
+      - name: Build debug and release APKs
+        run: gradle assembleDebug assembleRelease --stacktrace
+
+      - name: Collect APKs
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/DarkX-Remote-debug.apk
+          cp app/build/outputs/apk/release/app-release.apk dist/DarkX-Remote-release.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DarkX-Remote-APKs
+          path: dist/*.apk
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: DarkX Remote build ${{ github.run_number }}
+          prerelease: true
+          files: dist/*.apk

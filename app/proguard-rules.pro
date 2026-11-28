@@ -1,0 +1,2 @@
+-keep class tech.darkx.remote.** { *; }
+-dontwarn org.conscrypt.**
