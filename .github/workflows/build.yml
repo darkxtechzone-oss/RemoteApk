@@ -19,7 +19,6 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      # No committed Gradle wrapper needed: Gradle 8.9 is provisioned here.
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.9
@@ -39,13 +38,33 @@ jobs:
               echo "DARKX_KEY_ALIAS=$KEY_ALIAS"
               echo "DARKX_KEY_PASSWORD=$KEY_PASS"
             } >> "$GITHUB_ENV"
-            echo "Using provided release keystore."
-          else
-            echo "No keystore secrets set - release APK will be signed with the debug key."
           fi
 
       - name: Build debug and release APKs
-        run: gradle assembleDebug assembleRelease --stacktrace
+        run: |
+          set -o pipefail
+          gradle assembleDebug assembleRelease --stacktrace --console=plain 2>&1 | tee build.log
+
+      - name: Show errors
+        if: failure()
+        run: |
+          {
+            echo "## Build failed - errors"
+            echo
+            echo "~~~"
+            grep -E "^e: |error:|FAILURE:|What went wrong|Execution failed|Caused by|AAPT|Could not|Unresolved|Exception" -A3 build.log | head -n 120
+            echo "~~~"
+          } >> "$GITHUB_STEP_SUMMARY"
+          grep -E "^e: " build.log | head -n 30 | while read -r line; do echo "::error::$line"; done
+          echo "=========== LAST 80 LINES OF LOG ==========="
+          tail -n 80 build.log
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
 
       - name: Collect APKs
         run: |
